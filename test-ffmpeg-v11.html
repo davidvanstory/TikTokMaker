@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FFmpeg.wasm v0.11 Single-Thread Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            background: #1a1a1a;
+            color: #0f0;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #0f0;
+            border-radius: 5px;
+        }
+        .test-result {
+            margin: 10px 0;
+            padding: 10px;
+            background: rgba(0,0,0,0.5);
+            border-radius: 3px;
+        }
+        .success { color: #0f0; }
+        .error { color: #f00; }
+        .info { color: #ff0; }
+        .pending { color: #888; }
+        button {
+            background: #0f0;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            border-radius: 3px;
+        }
+        button:hover {
+            background: #0a0;
+        }
+        button:disabled {
+            background: #333;
+            color: #666;
+            cursor: not-allowed;
+        }
+        #log-output {
+            background: #000;
+            padding: 10px;
+            height: 300px;
+            overflow-y: auto;
+            border: 1px solid #0f0;
+            white-space: pre-wrap;
+            font-size: 12px;
+        }
+        input[type="file"] {
+            margin: 10px 0;
+        }
+        .spinner {
+            display: inline-block;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <h1>FFmpeg.wasm v0.11 Single-Thread Test</h1>
+    <p>Using v0.11.6 in single-threaded mode to avoid Worker CORS issues</p>
+
+    <!-- Test 1: FFmpeg Initialization -->
+    <div class="test-section">
+        <h2>Test 1: FFmpeg v0.11 Initialization</h2>
+        <p>Tests if FFmpeg v0.11 loads without Worker errors</p>
+        <button id="test-init">Run FFmpeg Init Test</button>
+        <div id="init-result" class="test-result pending">Status: Not started</div>
+    </div>
+
+    <!-- Test 2: Basic FFmpeg Command -->
+    <div class="test-section">
+        <h2>Test 2: Basic Command</h2>
+        <p>Tests if FFmpeg can execute commands</p>
+        <button id="test-command" disabled>Run Command Test</button>
+        <div id="command-result" class="test-result pending">Status: Not started</div>
+    </div>
+
+    <!-- Test 3: Video Processing -->
+    <div class="test-section">
+        <h2>Test 3: Video Processing</h2>
+        <p>Upload a video and extract a 5-second clip</p>
+        <input type="file" id="video-file" accept="video/*" disabled>
+        <button id="test-process" disabled>Extract 5s Clip</button>
+        <div id="process-result" class="test-result pending">Status: Select a video file</div>
+        <video id="result-player" controls style="display: none; margin-top: 10px; max-width: 400px;"></video>
+    </div>
+
+    <!-- Test 4: Audio Extraction -->
+    <div class="test-section">
+        <h2>Test 4: Audio Extraction</h2>
+        <p>Extract audio from uploaded video</p>
+        <button id="test-audio" disabled>Extract Audio</button>
+        <div id="audio-result" class="test-result pending">Status: Upload video first</div>
+        <audio id="audio-player" controls style="display: none; margin-top: 10px;"></audio>
+    </div>
+
+    <!-- Test 5: Caption Test -->
+    <div class="test-section">
+        <h2>Test 5: Caption Overlay</h2>
+        <p>Add test caption to video clip</p>
+        <button id="test-caption" disabled>Add Caption</button>
+        <div id="caption-result" class="test-result pending">Status: Create clip first</div>
+        <video id="caption-player" controls style="display: none; margin-top: 10px; max-width: 400px;"></video>
+    </div>
+
+    <!-- Console Log -->
+    <div class="test-section">
+        <h2>Console Output</h2>
+        <div id="log-output"></div>
+        <button id="clear-log">Clear Log</button>
+    </div>
+
+    <!-- Load FFmpeg v0.11.6 from CDN - using unpkg for v0.11 -->
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+    
+    <script>
+        // Global variables
+        let ffmpeg = null;
+        let videoBlob = null;
+        let clipBlob = null;
+        const logOutput = document.getElementById('log-output');
+
+        // Wait for FFmpeg to be available
+        let FFmpegLib = null;
+        if (typeof FFmpeg !== 'undefined') {
+            FFmpegLib = FFmpeg;
+            console.log('FFmpeg v0.11 library loaded via global FFmpeg');
+        }
+
+        // Logging helper
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#f00' : type === 'success' ? '#0f0' : '#ff0';
+            logOutput.innerHTML += `<span style="color: ${color}">[${timestamp}] ${message}</span>\n`;
+            logOutput.scrollTop = logOutput.scrollHeight;
+            console.log(`[${type}]`, message);
+        }
+
+        // Clear log
+        document.getElementById('clear-log').addEventListener('click', () => {
+            logOutput.innerHTML = '';
+            log('Log cleared', 'info');
+        });
+
+        // Test 1: Initialize FFmpeg v0.11
+        document.getElementById('test-init').addEventListener('click', async () => {
+            const resultDiv = document.getElementById('init-result');
+            const button = document.getElementById('test-init');
+            
+            button.disabled = true;
+            resultDiv.className = 'test-result info';
+            resultDiv.innerHTML = 'Status: Loading FFmpeg v0.11... <span class="spinner">⚙</span>';
+            
+            try {
+                log('Starting FFmpeg v0.11 initialization...', 'info');
+                
+                // Check if FFmpeg is available - v0.11 uses global FFmpeg not FFmpegWASM
+                if (typeof FFmpeg === 'undefined') {
+                    throw new Error('FFmpeg v0.11 library not loaded');
+                }
+                
+                const { createFFmpeg, fetchFile } = FFmpeg;
+                
+                log('Creating FFmpeg v0.11 instance (single-threaded)...', 'info');
+                
+                // Create FFmpeg instance with single-threaded configuration
+                ffmpeg = createFFmpeg({
+                    log: true,
+                    corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js',
+                    mainName: 'main',
+                    // Single-threaded mode - no workers
+                });
+                
+                // Attach logging
+                ffmpeg.setLogger(({ type, message }) => {
+                    if (type !== 'fferr') {
+                        log(`FFmpeg: ${message}`, 'info');
+                    }
+                });
+                
+                log('Loading FFmpeg core (single-threaded mode)...', 'info');
+                await ffmpeg.load();
+                
+                resultDiv.className = 'test-result success';
+                resultDiv.textContent = 'Status: SUCCESS - FFmpeg v0.11 loaded in single-threaded mode!';
+                log('FFmpeg v0.11 initialization successful - no Worker errors!', 'success');
+                
+                // Enable next tests
+                document.getElementById('test-command').disabled = false;
+                document.getElementById('video-file').disabled = false;
+                
+            } catch (error) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = `Status: ERROR - ${error.message}`;
+                log(`Initialization failed: ${error.message}`, 'error');
+                log(`Stack: ${error.stack}`, 'error');
+                button.disabled = false;
+            }
+        });
+
+        // Test 2: Basic Command - Simple Version Test
+        document.getElementById('test-command').addEventListener('click', async () => {
+            const resultDiv = document.getElementById('command-result');
+            
+            if (!ffmpeg || !ffmpeg.isLoaded()) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = 'Status: ERROR - FFmpeg not initialized';
+                return;
+            }
+            
+            resultDiv.className = 'test-result info';
+            resultDiv.innerHTML = 'Status: Testing FFmpeg version... <span class="spinner">⚙</span>';
+            
+            try {
+                log('Testing FFmpeg version command...', 'info');
+                
+                // Just test version - much lighter command
+                await ffmpeg.run('-version');
+                
+                resultDiv.className = 'test-result success';
+                resultDiv.textContent = 'Status: SUCCESS - FFmpeg commands working!';
+                log('FFmpeg version command successful!', 'success');
+                log('Note: Heavy operations may freeze UI in single-threaded mode', 'info');
+                
+            } catch (error) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = `Status: ERROR - ${error.message}`;
+                log(`Command failed: ${error.message}`, 'error');
+            }
+        });
+
+        // Video file selection
+        document.getElementById('video-file').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const resultDiv = document.getElementById('process-result');
+                
+                // Warn about large files
+                const maxSize = 20 * 1024 * 1024; // 20MB warning threshold
+                if (file.size > maxSize) {
+                    log(`WARNING: Large file (${(file.size / 1024 / 1024).toFixed(2)} MB) may cause UI freezing`, 'error');
+                    log('Consider using a smaller test file', 'error');
+                }
+                
+                resultDiv.className = 'test-result info';
+                resultDiv.textContent = `Status: Video loaded - ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+                
+                videoBlob = file;
+                
+                // Enable processing buttons
+                document.getElementById('test-process').disabled = false;
+                document.getElementById('test-audio').disabled = false;
+                log(`Video loaded: ${file.name}`, 'success');
+            }
+        });
+
+        // Test 3: Process Video (5s clip)
+        document.getElementById('test-process').addEventListener('click', async () => {
+            const resultDiv = document.getElementById('process-result');
+            const player = document.getElementById('result-player');
+            
+            if (!ffmpeg || !ffmpeg.isLoaded() || !videoBlob) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = 'Status: ERROR - FFmpeg not initialized or no video';
+                return;
+            }
+            
+            resultDiv.className = 'test-result info';
+            resultDiv.innerHTML = 'Status: Processing video... <span class="spinner">⚙</span>';
+            
+            try {
+                log('Starting video processing...', 'info');
+                const { fetchFile } = FFmpeg;
+                
+                // Write video to FFmpeg filesystem
+                log('Writing video to FFmpeg filesystem...', 'info');
+                ffmpeg.FS('writeFile', 'input.mp4', await fetchFile(videoBlob));
+                
+                // Extract 5-second clip
+                log('Extracting 5-second clip (UI may freeze temporarily)...', 'info');
+                
+                // Try to run the command and catch the exit(0) issue
+                try {
+                    await ffmpeg.run(
+                        '-i', 'input.mp4',
+                        '-t', '5',
+                        '-c', 'copy',
+                        'output.mp4'
+                    );
+                } catch (cmdError) {
+                    // Check if output file was created despite the error
+                    log(`Command ended with: ${cmdError.message}`, 'info');
+                    
+                    // Try to read the output file anyway
+                    try {
+                        const data = ffmpeg.FS('readFile', 'output.mp4');
+                        if (data && data.length > 0) {
+                            log('Output file created successfully despite exit message', 'success');
+                            // Continue with success path
+                            clipBlob = new Blob([data.buffer], { type: 'video/mp4' });
+                            
+                            // Display result
+                            player.src = URL.createObjectURL(clipBlob);
+                            player.style.display = 'block';
+                            
+                            resultDiv.className = 'test-result success';
+                            resultDiv.textContent = `Status: SUCCESS - 5s clip created (${(clipBlob.size / 1024).toFixed(2)} KB)`;
+                            log(`Video processing successful! Size: ${(clipBlob.size / 1024).toFixed(2)} KB`, 'success');
+                            
+                            // Enable caption test
+                            document.getElementById('test-caption').disabled = false;
+                            
+                            // Clean up
+                            try {
+                                ffmpeg.FS('unlink', 'output.mp4');
+                            } catch (e) {
+                                // Ignore cleanup errors
+                            }
+                            return;
+                        }
+                    } catch (readError) {
+                        log('Could not read output file', 'error');
+                    }
+                    
+                    // If we get here, it's a real error
+                    throw cmdError;
+                }
+                
+                // If command succeeded normally
+                const data = ffmpeg.FS('readFile', 'output.mp4');
+                clipBlob = new Blob([data.buffer], { type: 'video/mp4' });
+                
+                // Display result
+                player.src = URL.createObjectURL(clipBlob);
+                player.style.display = 'block';
+                
+                resultDiv.className = 'test-result success';
+                resultDiv.textContent = `Status: SUCCESS - 5s clip created (${(clipBlob.size / 1024).toFixed(2)} KB)`;
+                log(`Video processing successful! Size: ${(clipBlob.size / 1024).toFixed(2)} KB`, 'success');
+                
+                // Enable caption test
+                document.getElementById('test-caption').disabled = false;
+                
+                // Clean up
+                ffmpeg.FS('unlink', 'output.mp4');
+                
+            } catch (error) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = `Status: ERROR - ${error.message}`;
+                log(`Processing failed: ${error.message}`, 'error');
+            }
+        });
+
+        // Test 4: Audio Extraction
+        document.getElementById('test-audio').addEventListener('click', async () => {
+            const resultDiv = document.getElementById('audio-result');
+            const audioPlayer = document.getElementById('audio-player');
+            
+            if (!ffmpeg || !ffmpeg.isLoaded() || !videoBlob) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = 'Status: ERROR - FFmpeg not initialized or no video';
+                return;
+            }
+            
+            // Check if FFmpeg is busy
+            if (ffmpeg.isRunning && ffmpeg.isRunning()) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = 'Status: FFmpeg is busy. Try again in a moment.';
+                log('FFmpeg is still running another command', 'error');
+                return;
+            }
+            
+            resultDiv.className = 'test-result info';
+            resultDiv.innerHTML = 'Status: Extracting audio... <span class="spinner">⚙</span>';
+            
+            // Add a small delay to ensure FFmpeg is ready
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            try {
+                log('Extracting audio from video...', 'info');
+                const { fetchFile } = FFmpeg;
+                
+                // Ensure input file exists
+                try {
+                    ffmpeg.FS('readFile', 'input.mp4');
+                } catch {
+                    // File doesn't exist, write it
+                    log('Writing video to filesystem...', 'info');
+                    ffmpeg.FS('writeFile', 'input.mp4', await fetchFile(videoBlob));
+                }
+                
+                // Extract audio as MP3 - wrap in try-catch for exit(0) issue
+                try {
+                    await ffmpeg.run(
+                        '-i', 'input.mp4',
+                        '-vn',
+                        '-acodec', 'mp3',
+                        '-ab', '64k',
+                        '-ar', '16000',
+                        'audio.mp3'
+                    );
+                } catch (cmdError) {
+                    log(`Audio command ended with: ${cmdError.message}`, 'info');
+                    
+                    // Check if output file was created despite the error
+                    try {
+                        const audioData = ffmpeg.FS('readFile', 'audio.mp3');
+                        if (audioData && audioData.length > 0) {
+                            log('Audio file created successfully despite exit message', 'success');
+                            // Continue with success path
+                            const audioBlob = new Blob([audioData.buffer], { type: 'audio/mp3' });
+                            
+                            // Display audio player
+                            audioPlayer.src = URL.createObjectURL(audioBlob);
+                            audioPlayer.style.display = 'block';
+                            
+                            resultDiv.className = 'test-result success';
+                            resultDiv.textContent = `Status: SUCCESS - Audio extracted (${(audioBlob.size / 1024).toFixed(2)} KB)`;
+                            log(`Audio extraction successful! Size: ${(audioBlob.size / 1024).toFixed(2)} KB`, 'success');
+                            
+                            // Clean up
+                            try {
+                                ffmpeg.FS('unlink', 'audio.mp3');
+                            } catch (e) {
+                                // Ignore cleanup errors
+                            }
+                            return;
+                        }
+                    } catch (readError) {
+                        log('Could not read audio output file', 'error');
+                    }
+                    
+                    throw cmdError;
+                }
+                
+                // If command succeeded normally
+                const audioData = ffmpeg.FS('readFile', 'audio.mp3');
+                const audioBlob = new Blob([audioData.buffer], { type: 'audio/mp3' });
+                
+                // Display audio player
+                audioPlayer.src = URL.createObjectURL(audioBlob);
+                audioPlayer.style.display = 'block';
+                
+                resultDiv.className = 'test-result success';
+                resultDiv.textContent = `Status: SUCCESS - Audio extracted (${(audioBlob.size / 1024).toFixed(2)} KB)`;
+                log(`Audio extraction successful! Size: ${(audioBlob.size / 1024).toFixed(2)} KB`, 'success');
+                
+                // Clean up
+                ffmpeg.FS('unlink', 'audio.mp3');
+                
+            } catch (error) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = `Status: ERROR - ${error.message}`;
+                log(`Audio extraction failed: ${error.message}`, 'error');
+                
+                // If it's the "one command at a time" error, suggest waiting
+                if (error.message.includes('one command at a time')) {
+                    log('Wait a moment and try again', 'info');
+                }
+            }
+        });
+
+        // Test 5: Caption Overlay
+        document.getElementById('test-caption').addEventListener('click', async () => {
+            const resultDiv = document.getElementById('caption-result');
+            const captionPlayer = document.getElementById('caption-player');
+            
+            if (!ffmpeg || !ffmpeg.isLoaded() || !clipBlob) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = 'Status: ERROR - No clip available';
+                return;
+            }
+            
+            resultDiv.className = 'test-result info';
+            resultDiv.innerHTML = 'Status: Adding caption... <span class="spinner">⚙</span>';
+            
+            try {
+                log('Adding caption overlay to clip...', 'info');
+                const { fetchFile } = FFmpeg;
+                
+                // Write clip to filesystem
+                ffmpeg.FS('writeFile', 'clip.mp4', await fetchFile(clipBlob));
+                
+                // Apply caption with drawtext filter
+                const filterComplex = "drawtext=text='TEST CAPTION':fontsize=72:fontcolor=yellow:bordercolor=black:borderw=4:x=(w-text_w)/2:y=(h-text_h)/2:enable='between(t,1,4)'";
+                
+                await ffmpeg.run(
+                    '-i', 'clip.mp4',
+                    '-vf', filterComplex,
+                    '-c:v', 'libx264',
+                    '-preset', 'fast',
+                    '-crf', '23',
+                    '-c:a', 'copy',
+                    'captioned.mp4'
+                );
+                
+                // Read captioned video
+                const captionedData = ffmpeg.FS('readFile', 'captioned.mp4');
+                const captionedBlob = new Blob([captionedData.buffer], { type: 'video/mp4' });
+                
+                // Display result
+                captionPlayer.src = URL.createObjectURL(captionedBlob);
+                captionPlayer.style.display = 'block';
+                
+                resultDiv.className = 'test-result success';
+                resultDiv.textContent = `Status: SUCCESS - Caption added (${(captionedBlob.size / 1024).toFixed(2)} KB)`;
+                log(`Caption overlay successful! Size: ${(captionedBlob.size / 1024).toFixed(2)} KB`, 'success');
+                log('All tests completed successfully with FFmpeg v0.11!', 'success');
+                
+                // Clean up
+                ffmpeg.FS('unlink', 'clip.mp4');
+                ffmpeg.FS('unlink', 'captioned.mp4');
+                
+            } catch (error) {
+                resultDiv.className = 'test-result error';
+                resultDiv.textContent = `Status: ERROR - ${error.message}`;
+                log(`Caption overlay failed: ${error.message}`, 'error');
+            }
+        });
+
+        // Initial log
+        log('FFmpeg.wasm v0.11 Test Suite initialized', 'info');
+        log('Using v0.11.6 in single-threaded mode - no Workers!', 'info');
+        log('Click "Run FFmpeg Init Test" to begin', 'info');
+    </script>
+</body>
+</html>

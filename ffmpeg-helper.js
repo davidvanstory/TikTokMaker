@@ -17,7 +17,12 @@ export async function loadFFmpeg(onProgress = null) {
         throw new Error('FFmpeg.wasm library not found. Please ensure the script is loaded.');
     }
     
+    if (!window.FFmpegUtil) {
+        throw new Error('FFmpeg util library not found. Please ensure the script is loaded.');
+    }
+    
     const { FFmpeg } = window.FFmpegWASM;
+    const { toBlobURL } = window.FFmpegUtil;
     
     try {
         console.log('[FFmpeg] Creating new FFmpeg instance...');
@@ -36,19 +41,26 @@ export async function loadFFmpeg(onProgress = null) {
             }
         });
         
-        // Load the FFmpeg core with proper CORS handling
-        // Using jsdelivr CDN which has better CORS support for Workers
-        const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
+        // Use toBlobURL to avoid CORS issues with Workers
+        // This loads the files as blobs which can be used cross-origin
+        const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
         
-        console.log('[FFmpeg] Loading WASM core from CDN...');
+        console.log('[FFmpeg] Loading WASM core files as blobs...');
         if (onProgress) {
             onProgress(0, 'Loading FFmpeg core...');
         }
         
+        // Convert all required files to blob URLs to avoid CORS issues
+        const coreURL = await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript');
+        const wasmURL = await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm');
+        const workerURL = await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript');
+        
+        console.log('[FFmpeg] Blob URLs created, loading FFmpeg...');
+        
         await ffmpeg.load({
-            coreURL: `${baseURL}/ffmpeg-core.js`,
-            wasmURL: `${baseURL}/ffmpeg-core.wasm`,
-            workerURL: `${baseURL}/ffmpeg-core.worker.js`
+            coreURL,
+            wasmURL,
+            workerURL
         });
         
         ffmpegLoaded = true;
