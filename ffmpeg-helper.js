@@ -4,34 +4,67 @@ let ffmpeg = null;
 let ffmpegLoaded = false;
 
 // Load FFmpeg.wasm instance
-export async function loadFFmpeg() {
-    if (ffmpegLoaded && ffmpeg) return ffmpeg;
+export async function loadFFmpeg(onProgress = null) {
+    if (ffmpegLoaded && ffmpeg) {
+        console.log('[FFmpeg] Already loaded, returning cached instance');
+        return ffmpeg;
+    }
     
-    // Access the global FFmpeg from the UMD build
+    console.log('[FFmpeg] Starting initialization...');
+    
+    // Check if FFmpeg is available globally
+    if (!window.FFmpegWASM) {
+        throw new Error('FFmpeg.wasm library not found. Please ensure the script is loaded.');
+    }
+    
     const { FFmpeg } = window.FFmpegWASM;
     
-    ffmpeg = new FFmpeg();
-    
-    // Set up event listeners for progress and logs
-    ffmpeg.on('log', ({ message }) => {
-        console.log('[FFmpeg]', message);
-    });
-    
-    ffmpeg.on('progress', ({ progress, time }) => {
-        console.log(`[FFmpeg] Progress: ${(progress * 100).toFixed(2)}%`);
-    });
-    
-    // Load the FFmpeg core
-    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
-    
-    await ffmpeg.load({
-        coreURL: `${baseURL}/ffmpeg-core.js`,
-        wasmURL: `${baseURL}/ffmpeg-core.wasm`,
-    });
-    
-    ffmpegLoaded = true;
-    console.log('[FFmpeg] Loaded successfully');
-    return ffmpeg;
+    try {
+        console.log('[FFmpeg] Creating new FFmpeg instance...');
+        ffmpeg = new FFmpeg();
+        
+        // Set up event listeners for progress and logs
+        ffmpeg.on('log', ({ message }) => {
+            console.log('[FFmpeg Log]', message);
+        });
+        
+        ffmpeg.on('progress', ({ progress }) => {
+            const percent = (progress * 100).toFixed(2);
+            console.log(`[FFmpeg Progress] ${percent}%`);
+            if (onProgress) {
+                onProgress(progress, `Processing: ${percent}%`);
+            }
+        });
+        
+        // Load the FFmpeg core with proper CORS handling
+        // Using jsdelivr CDN which has better CORS support for Workers
+        const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
+        
+        console.log('[FFmpeg] Loading WASM core from CDN...');
+        if (onProgress) {
+            onProgress(0, 'Loading FFmpeg core...');
+        }
+        
+        await ffmpeg.load({
+            coreURL: `${baseURL}/ffmpeg-core.js`,
+            wasmURL: `${baseURL}/ffmpeg-core.wasm`,
+            workerURL: `${baseURL}/ffmpeg-core.worker.js`
+        });
+        
+        ffmpegLoaded = true;
+        console.log('[FFmpeg] ✓ Loaded successfully');
+        
+        if (onProgress) {
+            onProgress(1, 'FFmpeg ready');
+        }
+        
+        return ffmpeg;
+    } catch (error) {
+        ffmpegLoaded = false;
+        ffmpeg = null;
+        console.error('[FFmpeg] Failed to initialize:', error);
+        throw new Error(`Failed to load FFmpeg: ${error.message}. This may be due to CORS restrictions or network issues.`);
+    }
 }
 
 // Extract audio from video file

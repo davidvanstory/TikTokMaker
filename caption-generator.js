@@ -180,11 +180,10 @@ export function buildTikTokFilterComplex(segments) {
         const fontSize = segment.emphasis ? 80 : 72;
         
         // Build drawtext filter for this segment
-        // Using system fonts that should be available
+        // Not specifying fontfile to use system default font (cross-platform)
         const filter = 
             `drawtext=` +
             `text='${escapedText}':` +
-            `fontfile='/System/Library/Fonts/Helvetica.ttc':` +
             `fontsize=${fontSize}:` +
             `fontcolor=${fontColor}:` +
             `bordercolor=black:` +
@@ -219,13 +218,20 @@ export async function applyCaptionsToVideo(ffmpeg, segmentData, captionSegments)
         throw new Error('Failed to generate caption filters');
     }
     
+    if (!ffmpeg) {
+        throw new Error('FFmpeg instance is required to apply captions');
+    }
+    
+    if (!segmentData) {
+        throw new Error('Video segment data is required');
+    }
+    
     console.log('[Captions] Applying captions to video segment');
     
     try {
-        // Write the segment data if provided
-        if (segmentData) {
-            await ffmpeg.writeFile('segment.mp4', segmentData);
-        }
+        // Write the segment data
+        await ffmpeg.writeFile('segment.mp4', segmentData);
+        console.log('[Captions] Segment written to FFmpeg filesystem');
         
         // Apply captions with FFmpeg
         const args = [
@@ -240,14 +246,23 @@ export async function applyCaptionsToVideo(ffmpeg, segmentData, captionSegments)
             'output.mp4'
         ];
         
+        console.log('[Captions] Executing FFmpeg with caption filters');
         await ffmpeg.exec(args);
         
         // Read the output file
         const outputData = await ffmpeg.readFile('output.mp4');
         
-        console.log('[Captions] Captions applied successfully');
+        if (!outputData || outputData.length === 0) {
+            throw new Error('FFmpeg produced empty output');
+        }
         
-        return new Blob([outputData.buffer], { type: 'video/mp4' });
+        console.log('[Captions] Captions applied successfully, output size:', outputData.length);
+        
+        // Clean up temporary files
+        await ffmpeg.deleteFile('segment.mp4');
+        await ffmpeg.deleteFile('output.mp4');
+        
+        return new Blob([outputData], { type: 'video/mp4' });
         
     } catch (error) {
         console.error('[Captions] Error applying captions:', error);

@@ -12,6 +12,40 @@ let transcriptData = null;
 let clipBounds = null;
 let ffmpeg = null;
 
+// Debug mode flag (set via console or URL parameter)
+const DEBUG_MODE = window.location.search.includes('debug=true');
+
+// Debug logging function
+function debugLog(message, type = 'info') {
+    const timestamp = new Date().toLocaleTimeString();
+    const logMessage = `[${timestamp}] ${message}`;
+    
+    // Always log to console
+    switch(type) {
+        case 'error':
+            console.error(logMessage);
+            break;
+        case 'warn':
+            console.warn(logMessage);
+            break;
+        default:
+            console.log(logMessage);
+    }
+    
+    // Add to debug panel if in debug mode
+    if (DEBUG_MODE) {
+        const debugPanel = document.getElementById('debugPanel');
+        const debugLogDiv = document.getElementById('debugLog');
+        
+        if (debugPanel && debugLogDiv) {
+            debugPanel.style.display = 'block';
+            const color = type === 'error' ? '#f00' : type === 'warn' ? '#ff0' : '#0f0';
+            debugLogDiv.innerHTML += `<div style="color: ${color}">${logMessage}</div>`;
+            debugLogDiv.scrollTop = debugLogDiv.scrollHeight;
+        }
+    }
+}
+
 // DOM Elements
 const elements = {
     uploadBox: document.getElementById('uploadBox'),
@@ -197,16 +231,22 @@ function showVideoSection() {
 
 // Main processing function
 async function processVideo() {
+    debugLog('=== Starting video processing ===');
+    
     // Validate inputs
     const apiKey = elements.openaiKey.value.trim();
     if (!apiKey) {
         showError('Please enter your OpenAI API key');
         return;
     }
+    debugLog(`API Key provided: ${apiKey.substring(0, 7)}...`);
     
     // Get clip parameters
     const clipDuration = parseInt(elements.clipDuration.value);
     const userRequest = elements.clipInstructions.value.trim();
+    
+    debugLog(`Clip duration requested: ${clipDuration} seconds`);
+    debugLog(`User request: "${userRequest}"`);
     
     if (!userRequest) {
         showError('Please describe how you want your video clipped');
@@ -219,43 +259,71 @@ async function processVideo() {
     
     try {
         // Step 1: Load FFmpeg
+        debugLog('Step 1: Loading FFmpeg...');
         setProcessingStep(1, 'active');
         updateProcessingMessage('Loading video processor...');
-        ffmpeg = await loadFFmpeg();
+        
+        ffmpeg = await loadFFmpeg((progress, message) => {
+            debugLog(`FFmpeg loading: ${message}`);
+            updateProcessingMessage(message);
+        });
+        
+        debugLog('✓ FFmpeg loaded successfully');
         setProcessingStep(1, 'completed');
         
         // Step 2: Extract audio
+        debugLog('Step 2: Extracting audio...');
         setProcessingStep(2, 'active');
         updateProcessingMessage('Extracting audio from video...');
+        
+        debugLog(`Video size: ${(videoBlob.size / 1024 / 1024).toFixed(2)} MB`);
         const audioBlob = await extractAudio(videoBlob);
+        debugLog(`✓ Audio extracted, size: ${(audioBlob.size / 1024 / 1024).toFixed(2)} MB`);
+        
         setProcessingStep(2, 'completed');
         
         // Step 3: Transcribe
+        debugLog('Step 3: Transcribing with Whisper API...');
         setProcessingStep(3, 'active');
         updateProcessingMessage('Transcribing speech with Whisper...');
+        
         transcriptData = await transcribeAudio(audioBlob, apiKey);
         
         if (!transcriptData || !transcriptData.words || transcriptData.words.length === 0) {
+            debugLog('ERROR: No speech detected in transcript', 'error');
             throw new Error('No speech detected in the video. Please try a video with clear audio.');
         }
+        
+        debugLog(`✓ Transcription complete: ${transcriptData.words.length} words detected`);
+        debugLog(`Transcript preview: "${transcriptData.text?.substring(0, 100)}..."`);
         
         setProcessingStep(3, 'completed');
         
         // Step 4: Analyze
+        debugLog('Step 4: Analyzing with GPT-4...');
         setProcessingStep(4, 'active');
         updateProcessingMessage('Analyzing content with GPT-4...');
+        
         clipBounds = await analyzeTranscript(transcriptData, userRequest, clipDuration, apiKey);
+        debugLog(`✓ Analysis complete: clip from ${clipBounds.start_time}s to ${clipBounds.end_time}s`);
+        debugLog(`Reasoning: ${clipBounds.reasoning}`);
+        
         setProcessingStep(4, 'completed');
         
         // Step 5: Create clip with captions
+        debugLog('Step 5: Creating final clip...');
         setProcessingStep(5, 'active');
         updateProcessingMessage('Extracting video segment...');
         
         // Extract the video segment
         const segmentDuration = clipBounds.end_time - clipBounds.start_time;
+        debugLog(`Extracting segment: ${segmentDuration.toFixed(2)}s duration`);
+        
         const segmentData = await extractVideoSegment(clipBounds.start_time, segmentDuration);
+        debugLog(`✓ Segment extracted, size: ${segmentData.length} bytes`);
         
         updateProcessingMessage('Generating TikTok-style captions with AI...');
+        debugLog('Generating caption segments...');
         
         // Generate caption segments using AI
         let captionSegments = await generateCaptionSegments(
@@ -264,15 +332,19 @@ async function processVideo() {
             clipBounds.end_time,
             apiKey
         );
+        debugLog(`✓ Generated ${captionSegments.length} caption segments`);
         
         // Validate and optimize caption timings
+        debugLog('Validating caption timings...');
         captionSegments = validateCaptionTimings(captionSegments);
         captionSegments = optimizeCaptionSegments(captionSegments);
         
         updateProcessingMessage('Burning captions into video...');
+        debugLog('Applying captions to video...');
         
         // Apply captions to the segment
         const outputBlob = await applyCaptionsToVideo(ffmpeg, segmentData, captionSegments);
+        debugLog(`✓ Final video created, size: ${(outputBlob.size / 1024 / 1024).toFixed(2)} MB`);
         
         setProcessingStep(5, 'completed');
         
@@ -293,11 +365,21 @@ async function processVideo() {
         elements.resultSection.style.display = 'block';
         
     } catch (error) {
-        console.error('Processing error:', error);
+        debugLog(`ERROR in processing: ${error.message}`, 'error');
+        debugLog(`Error stack: ${error.stack}`, 'error');
+        
+        // Determine which step failed
+        let failedStep = 'Unknown';
+        if (!ffmpeg) failedStep = 'FFmpeg Loading';
+        else if (!transcriptData) failedStep = 'Transcription';
+        else if (!clipBounds) failedStep = 'AI Analysis';
+        else failedStep = 'Video Processing';
+        
+        debugLog(`Failed at step: ${failedStep}`, 'error');
         
         // Format error message for user
         const errorInfo = formatAnalysisError(error);
-        let errorMessage = `Error: ${errorInfo.message}`;
+        let errorMessage = `Error at ${failedStep}: ${errorInfo.message || error.message}`;
         
         if (errorInfo.suggestion) {
             errorMessage += `\n\n${errorInfo.suggestion}`;
@@ -313,6 +395,8 @@ async function processVideo() {
         for (let i = 1; i <= 5; i++) {
             setProcessingStep(i, '');
         }
+        
+        debugLog('=== Processing failed, ready to retry ===', 'warn');
     }
 }
 
@@ -404,6 +488,32 @@ function formatFileSize(bytes) {
 
 // Initialize app when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
-    initializeApp();
-    console.log('TikTok Clip Maker initialized');
+    debugLog('=== TikTok Clip Maker Starting ===');
+    debugLog(`Debug mode: ${DEBUG_MODE ? 'ON' : 'OFF'}`);
+    
+    if (DEBUG_MODE) {
+        debugLog('Debug panel enabled - add ?debug=true to URL to enable');
+    }
+    
+    try {
+        initializeApp();
+        debugLog('✓ App initialized successfully');
+        
+        // Check for required dependencies
+        if (!window.FFmpegWASM) {
+            debugLog('WARNING: FFmpeg.wasm not loaded from CDN', 'warn');
+        } else {
+            debugLog('✓ FFmpeg.wasm library available');
+        }
+        
+        if (!window.FFmpegUtil) {
+            debugLog('WARNING: FFmpeg util not loaded from CDN', 'warn');
+        } else {
+            debugLog('✓ FFmpeg util library available');
+        }
+        
+    } catch (error) {
+        debugLog(`Failed to initialize app: ${error.message}`, 'error');
+        showError('Failed to initialize application. Please refresh the page.');
+    }
 });
