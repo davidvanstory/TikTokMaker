@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TikTok Clip Maker - AI Video Editor</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1 class="logo">
+                TikTok Clip Maker
+            </h1>
+            <p class="tagline">Transform long videos into viral clips with AI-powered editing</p>
+        </header>
+
+        <!-- Upload Section -->
+        <div class="upload-section" id="uploadSection">
+            <div class="upload-box" id="uploadBox">
+                <input type="file" id="videoInput" accept="video/*" hidden>
+                <div class="upload-icon">
+                    <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                </div>
+                <h2>Drop your video here</h2>
+                <p class="upload-text">or <span class="browse-link">browse files</span></p>
+                <p class="file-info">MP4, MOV, AVI • Max 100MB</p>
+            </div>
+            <div class="upload-progress" id="uploadProgress" style="display: none;">
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <p class="progress-text"><span id="progressPercent">0</span>% uploaded</p>
+            </div>
+        </div>
+
+        <!-- Video Preview Section -->
+        <div class="video-section" id="videoSection" style="display: none;">
+            <div class="video-container">
+                <video id="videoPlayer" controls></video>
+                <div class="video-info">
+                    <span class="video-name" id="videoName"></span>
+                    <span class="video-duration" id="videoDuration"></span>
+                    <span class="video-size" id="videoSize"></span>
+                </div>
+            </div>
+
+            <!-- Controls Section -->
+            <div class="controls-card">
+                <div class="control-group">
+                    <label class="control-label">
+                        OpenAI API Key
+                    </label>
+                    <input type="password" id="openaiKey" class="api-input" placeholder="sk-...">
+                    <p class="help-text">Your key is stored locally and never sent to any server</p>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label">
+                        How should I clip your video?
+                    </label>
+                    <textarea id="clipInstructions" class="clip-instructions" placeholder="Describe what you want to clip (e.g., 'Find the most emotional moment' or 'Clip the key lesson' or 'Find when they talk about success')..." rows="3"></textarea>
+                    
+                    <div class="suggestions-section">
+                        <p class="suggestions-label">Need inspiration? Try these:</p>
+                        <div class="suggestion-chips">
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the key lesson or main teaching point">
+                                Key Lesson
+                            </button>
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the most emotional or impactful moment">
+                                Most Emotive
+                            </button>
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the funniest or most entertaining moment">
+                                Funniest Part
+                            </button>
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the best hook that would grab attention">
+                                Attention Hook
+                            </button>
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the climax or most intense part">
+                                Climax
+                            </button>
+                            <button type="button" class="suggestion-chip" data-suggestion="Find the best conclusion or summary">
+                                Best Ending
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label">
+                        Clip Duration: <span id="durationValue">30</span> seconds
+                    </label>
+                    <input type="range" id="clipDuration" class="duration-slider" min="5" max="60" value="30" step="5">
+                    <div class="slider-labels">
+                        <span>5s</span>
+                        <span>30s</span>
+                        <span>60s</span>
+                    </div>
+                </div>
+
+                <button id="processBtn" class="process-btn">
+                    Create TikTok Clip
+                </button>
+            </div>
+        </div>
+
+        <!-- Processing Section -->
+        <div class="processing-section" id="processingSection" style="display: none;">
+            <div class="processing-card">
+                <h2>Creating Your Viral Clip</h2>
+                <div class="steps-container">
+                    <div class="step" id="step1">
+                        <div class="step-number">1</div>
+                        <div class="step-text">Extracting audio</div>
+                        <div class="step-status"></div>
+                    </div>
+                    <div class="step" id="step2">
+                        <div class="step-number">2</div>
+                        <div class="step-text">Transcribing speech</div>
+                        <div class="step-status"></div>
+                    </div>
+                    <div class="step" id="step3">
+                        <div class="step-number">3</div>
+                        <div class="step-text">Analyzing content</div>
+                        <div class="step-status"></div>
+                    </div>
+                    <div class="step" id="step4">
+                        <div class="step-number">4</div>
+                        <div class="step-text">Creating clip</div>
+                        <div class="step-status"></div>
+                    </div>
+                    <div class="step" id="step5">
+                        <div class="step-number">5</div>
+                        <div class="step-text">Adding captions</div>
+                        <div class="step-status"></div>
+                    </div>
+                </div>
+                <p class="processing-message" id="processingMessage">This may take a minute...</p>
+            </div>
+        </div>
+
+        <!-- Result Section -->
+        <div class="result-section" id="resultSection" style="display: none;">
+            <div class="result-card">
+                <h2>Your Clip is Ready!</h2>
+                <div class="result-video-container">
+                    <video id="resultVideo" controls></video>
+                </div>
+                <div class="result-actions">
+                    <button id="downloadBtn" class="download-btn">
+                        Download Clip
+                    </button>
+                    <button id="newClipBtn" class="new-clip-btn">
+                        Create Another
+                    </button>
+                </div>
+                <div class="transcript-section">
+                    <h3>Transcript</h3>
+                    <div id="transcriptText" class="transcript-text"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- FFmpeg.wasm Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+    <script type="module" src="app.js"></script>
+</body>
+</html>
